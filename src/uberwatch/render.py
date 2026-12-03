@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from importlib import resources
 from pathlib import Path
+from urllib.parse import quote
 
 from .config import load_config, use_busiest_milestones
 from .events import load_items, parse_time
@@ -40,8 +41,12 @@ def render_page(dashboard: dict) -> str:
     page = (templates / "dashboard.html").read_text()
     # "</" would end the <script> element early if a title happened to contain "</script>".
     data = json.dumps(dashboard, ensure_ascii=False).replace("</", "<\\/")
+    logo = (templates / "logo.svg").read_text()
     return (
-        page.replace("{{TITLE}}", _escape(dashboard.get("repo") or "repository"))
+        # The icon goes in as a data URI so that the page needs nothing beside it, even from disk.
+        page.replace("{{FAVICON}}", "data:image/svg+xml," + quote(logo.strip(), safe="=:/'"))
+        .replace("{{LOGO}}", logo.strip())
+        .replace("{{TITLE}}", _escape(dashboard.get("repo") or "repository"))
         .replace("/*{{CSS}}*/", (templates / "dashboard.css").read_text())
         .replace("/*{{JS}}*/", (templates / "dashboard.js").read_text())
         .replace("/*{{DATA}}*/", data)
