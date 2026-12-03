@@ -376,6 +376,128 @@
       };
     },
 
+    releases(width) {
+      const R = DATA.releases;
+      if (!R.available) return { node: message("No release data: run `uberwatch fetch` to make the local clone it is read from.") };
+      const NEXT = `Next (since ${R.next.since || "the start"})`;
+      const rows = [
+        ...R.releases.map((d) => ({ ...d, label: d.tag, upcoming: false })),
+        { ...R.next, tag: NEXT, label: NEXT, upcoming: true },
+      ];
+      const kinds = ["By a person", "By a bot"];
+      const color = { domain: kinds, range: [C.series[0], C.neutral] };
+      const bars = rows.flatMap((d) => [
+        { ...d, kind: kinds[0], count: d.people },
+        { ...d, kind: kinds[1], count: d.bots },
+      ]).filter((d) => d.count);
+      const describeRelease = (d) => d.upcoming
+        ? `${d.label}\n${d.total} merged into ${R.defaultBranch}, not yet released` + (d.bots ? `\n${d.people} by people, ${d.bots} by bots` : "")
+        : `${d.tag}${d.name !== d.tag ? " — " + d.name : ""}${d.prerelease ? " (prerelease)" : ""}` +
+          `\ntagged ${fullDay(new Date(d.date))}` + (d.published ? `, published ${fullDay(new Date(d.published))}` : "") +
+          `\n${d.total} pull requests` + (d.bots ? ` (${d.people} by people, ${d.bots} by bots)` : "");
+      const tick = (label) => {
+        const d = rows.find((r) => r.label === label);
+        return d.upcoming ? label : `${label}  ${d3.utcFormat("%b %Y")(new Date(d.date))}`;
+      };
+      const node = document.createElement("div");
+      const warnings = [];
+      if (R.ignoredTags.length) {
+        warnings.push([
+          `${R.ignoredTags.length} tag${R.ignoredTags.length === 1 ? " looks" : "s look"} like a release but ${R.ignoredTags.length === 1 ? "has" : "have"} no GitHub release, so ${R.ignoredTags.length === 1 ? "it is" : "they are"} not counted: their pull requests are counted in the next published release after them, or as unreleased. Publishing a release for each would split these bars properly: `,
+          R.ignoredTags.map((t) => `${t.tag} (${fullDay(new Date(t.date))})`).join(", "), ".",
+        ]);
+      }
+      if (R.missingTags.length) warnings.push([`These releases have no tag in the clone, so they are left out: `, R.missingTags.join(", "), "."]);
+      for (const [lead, list, tail] of warnings) {
+        const p = document.createElement("p");
+        p.className = "warning";
+        const code = document.createElement("strong");
+        code.textContent = list;
+        p.append(lead, code, tail);
+        node.append(p);
+      }
+      node.append(plot({
+        width, height: 50 + rows.length * 22, marginLeft: 140, marginRight: 40, color,
+        x: { label: "pull requests merged →", grid: true },
+        y: { domain: rows.map((d) => d.label), label: null, padding: 0.3, tickFormat: tick },
+        marks: [
+          Plot.barX(bars, {
+            y: "label", x: "count", fill: "kind", insetLeft: 0.5, insetRight: 0.5,
+            fillOpacity: (d) => (d.upcoming ? 0.45 : 1), title: describeRelease, tip: TIP(),
+          }),
+          Plot.text(rows, { y: "label", x: "total", text: (d) => String(d.total), dx: 6, textAnchor: "start", fill: C.text2 }),
+          Plot.ruleX([0], { stroke: C.axis }),
+        ],
+      }));
+      return {
+        node,
+        legend: [...scaleLegend(color), { label: "Not yet released (lighter)", color: C.series[0], faint: true }],
+        table: rows.map((d) => ({
+          release: d.label, tagged: d.upcoming ? "" : d.date.slice(0, 10), published: d.published ? d.published.slice(0, 10) : "",
+          prerelease: d.prerelease ? "yes" : "", "pull requests": d.total, "by people": d.people, "by bots": d.bots,
+        })),
+      };
+    },
+
+    unreleased() {
+      const R = DATA.releases;
+      if (!R.available) return { node: message("No release data: run `uberwatch fetch` to make the local clone it is read from.") };
+      const node = document.createElement("div");
+      node.className = "pr-list";
+      const section = (heading, rows, columns) => {
+        const h = document.createElement("h4");
+        h.textContent = heading;
+        node.append(h);
+        if (!rows.length) { node.append(message("None.")); return; }
+        const table = document.createElement("table");
+        const head = table.createTHead().insertRow();
+        for (const [name] of columns) {
+          const th = document.createElement("th");
+          th.textContent = name;
+          head.append(th);
+        }
+        const body = table.createTBody();
+        for (const row of rows) {
+          const tr = body.insertRow();
+          for (const [, value, cls] of columns) {
+            const td = tr.insertCell();
+            if (cls) td.className = cls;
+            const v = value(row);
+            if (v instanceof Node) td.append(v); else td.textContent = v ?? "";
+          }
+        }
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
+        wrap.append(table);
+        node.append(wrap);
+      };
+      const link = (d) => {
+        const a = document.createElement("a");
+        a.href = d.url; a.target = "_blank"; a.rel = "noopener";
+        a.textContent = "#" + d.number;
+        return a;
+      };
+      const author = (d) => (d.author || "") + (d.bot ? " (bot)" : "");
+      section(
+        `Merged into ${R.defaultBranch} since ${R.next.since || "the start"}: ${R.next.total}`,
+        R.next.prs,
+        [["PR", link], ["title", (d) => d.title, "title"], ["merged", (d) => d.merged], ["author", author], ["into", (d) => d.base]],
+      );
+      section(
+        `Open, targeting ${R.defaultBranch}: ${R.open.length}`,
+        R.open,
+        [["PR", link], ["title", (d) => d.title + (d.draft ? " (draft)" : ""), "title"], ["opened", (d) => d.created], ["author", author]],
+      );
+      if (R.elsewhere.length) {
+        section(
+          `Merged, but into a branch that has reached neither a release nor ${R.defaultBranch}: ${R.elsewhere.length}`,
+          R.elsewhere,
+          [["PR", link], ["title", (d) => d.title, "title"], ["merged", (d) => d.merged], ["into", (d) => d.base]],
+        );
+      }
+      return { node };
+    },
+
     alluvial,
 
     outcomes(width) {
@@ -779,6 +901,7 @@
     document.getElementById("fetched").textContent =
       `${DATA.checks.issues} issues and ${DATA.checks.pullRequests} pull requests, as fetched from GitHub on ${fullDay(NOW)}.`;
     for (const span of document.querySelectorAll("[data-unit]")) span.textContent = UNIT_NAMES[DATA.units[span.dataset.unit]];
+    for (const span of document.querySelectorAll("[data-default-branch]")) span.textContent = (DATA.releases && DATA.releases.defaultBranch) || "the default branch";
 
     const tiles = document.getElementById("tiles");
     for (const tile of DATA.tiles) {

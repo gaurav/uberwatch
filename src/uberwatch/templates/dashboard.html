@@ -19,6 +19,18 @@
 <main>
   <section class="tiles" id="tiles" aria-label="Headline numbers"></section>
 
+  <section id="releases">
+    <h2>Releases</h2>
+    <article class="card" data-chart="releases">
+      <h3>Pull requests merged into each release</h3>
+      <p class="note">A pull request counts in the first release whose tagged commit has its merge commit in its history. One merged before the first release counts in the first. Releases are in the order they were tagged, which is not always the order they were published. Only published GitHub releases count; the last bar is what has been merged into <span data-default-branch></span> since the latest one.</p>
+    </article>
+    <article class="card" data-chart="unreleased">
+      <h3>What the next release will contain</h3>
+      <p class="note">Pull requests merged into <span data-default-branch></span> but not yet in any release, newest first, and then the open pull requests that target it.</p>
+    </article>
+  </section>
+
   <section id="accumulation">
     <h2>Accumulation</h2>
     <article class="card" data-chart="openCount">
