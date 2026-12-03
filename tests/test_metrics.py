@@ -6,6 +6,7 @@ from fixtures import closed, demilestoned, event, issue, milestoned, pull, revie
 from uberwatch import metrics
 from uberwatch.config import NO_MILESTONE, RepoConfig
 from uberwatch.events import build_items
+from uberwatch.git import ELSEWHERE, UNRELEASED, Membership
 
 
 def at(text: str) -> datetime:
@@ -164,3 +165,55 @@ def test_area_groups_by_leading_directories():
     assert metrics.area("src/ontology/uberon-edit.obo", 1) == "src/"
     assert metrics.area("src/ontology/uberon-edit.obo", 2) == "src/ontology/"
     assert metrics.area("src/x.py", 2) == "src/"
+
+
+def test_releases_counts_merged_pull_requests_per_release():
+    def merged(number, oid, author="alice", typename="User", base="main"):
+        return pull(
+            number,
+            "2024-01-01T00:00:00Z",
+            [event("MergedEvent", "2024-01-02T00:00:00Z"), closed("2024-01-02T00:00:00Z")],
+            state="MERGED",
+            mergedAt="2024-01-02T00:00:00Z",
+            closedAt="2024-01-02T00:00:00Z",
+            mergeCommit={"oid": oid},
+            baseRefName=base,
+            author={"__typename": typename, "login": author},
+        )
+
+    prs = build_items(
+        [],
+        [
+            merged(1, "a"),
+            merged(2, "b", author="dependabot[bot]", typename="Bot"),
+            merged(3, "c"),
+            merged(4, "d", base="feature"),
+            merged(5, "not-in-clone"),
+            pull(6, "2024-02-01T00:00:00Z", baseRefName="main"),
+            pull(7, "2024-02-01T00:00:00Z", baseRefName="feature"),
+        ],
+    )
+    membership = Membership(
+        releases=[
+            {
+                "tag": "v1",
+                "name": "v1",
+                "date": "2024-01-05T00:00:00+00:00",
+                "published": None,
+                "prerelease": False,
+            }
+        ],
+        of_commit={"a": "v1", "b": "v1", "c": UNRELEASED, "d": ELSEWHERE},
+        ignored_tags=[{"tag": "v1.0.1", "date": "2024-01-06T00:00:00+00:00"}],
+        default_branch="main",
+    )
+
+    data = metrics.releases(prs, membership)
+
+    [v1] = data["releases"]
+    assert (v1["total"], v1["people"], v1["bots"], v1["prs"]) == (2, 1, 1, [1, 2])
+    assert data["next"]["since"] == "v1" and [p["number"] for p in data["next"]["prs"]] == [3]
+    assert [p["number"] for p in data["open"]] == [6]
+    assert [p["number"] for p in data["elsewhere"]] == [4, 5]
+    assert data["ignoredTags"][0]["tag"] == "v1.0.1"
+    assert metrics.releases(prs, None) == {"available": False}
