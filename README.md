@@ -1,5 +1,7 @@
 # uberwatch
 
+<img src="src/uberwatch/templates/logo.svg" alt="" width="96" align="right">
+
 Watching Uberon grow: graphs of how issues and pull requests move through a GitHub repository.
 
 The goal is an automatically updated dashboard of how people change
