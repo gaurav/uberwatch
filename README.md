@@ -107,6 +107,16 @@ look (`serve` does the rebuilding). Three bugs in the first version only showed 
   failed shows "This chart could not be drawn" in its card and logs the error to the console.
 - At phone width the page itself must not scroll sideways.
 
+`scripts/check_page.py` does the last two, and clicks every switch, in a headless browser:
+
+```sh
+uv run --group check playwright install chromium   # once; or pass --chromium /path/to/chrome
+uv run --group check python scripts/check_page.py --screenshots /tmp/shots   # against `serve`
+```
+
+It exits non-zero on a failed chart, a console error or a page wider than the screen. Whether
+the charts look right is still for a person to judge, from the screenshots.
+
 ## Things that will bite you
 
 - **Never fetch timelines for several items in one request.** GitHub silently returns
