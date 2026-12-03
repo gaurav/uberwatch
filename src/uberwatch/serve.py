@@ -144,14 +144,19 @@ class Handler(SimpleHTTPRequestHandler):
         pass  # one line per poll would bury the build messages
 
 
+def make_server(builder: Builder, port: int) -> ThreadingHTTPServer:
+    """An HTTP server for `builder`'s site/ directory; port 0 picks a free one."""
+    handler = type("BoundHandler", (Handler,), {"builder": builder})
+    return ThreadingHTTPServer(("127.0.0.1", port), partial(handler, directory=str(builder.base / "site")))
+
+
 def serve(repo: str, *, root: Path, config_path: Path, port: int) -> None:
     builder = Builder(repo, root, config_path)
     builder.build("start")
     site = builder.base / "site"
     if not (site / "index.html").exists():
         raise SystemExit(f"No page to serve: the first build failed.\n{builder.error}")
-    handler = type("BoundHandler", (Handler,), {"builder": builder})
-    server = ThreadingHTTPServer(("127.0.0.1", port), partial(handler, directory=str(site)))
+    server = make_server(builder, port)
     threading.Thread(target=builder.watch, daemon=True).start()
     print(
         f"Serving http://localhost:{port}/ : edit src/uberwatch/ or repos.toml and it rebuilds.", flush=True

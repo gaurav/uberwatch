@@ -26,33 +26,44 @@ def clone_dir(base: Path) -> Path:
     return base / "git"
 
 
-def sync_clone(repo: str, base: Path) -> Path:
-    """Clone the repository, or bring an existing clone up to date: every branch and tag."""
+def sync_clone(repo: str, base: Path) -> Path | None:
+    """Clone the repository, or bring an existing clone up to date: every branch and tag.
+
+    If git is missing or the clone cannot be made or updated (a private repository, no network),
+    say so and return None rather than raise: the issues and pull requests are already fetched by
+    then, and `build` goes on without the release charts, or with an older clone's.
+    """
     target = clone_dir(base)
-    if not (target / "HEAD").exists():
-        _log(f"  cloning https://github.com/{repo} (commits only) into {target}")
+    existed = (target / "HEAD").exists()
+    try:
+        if not existed:
+            _log(f"  cloning https://github.com/{repo} (commits only) into {target}")
+            _git(
+                None,
+                "clone",
+                "--bare",
+                "--filter=blob:none",
+                "--quiet",
+                f"https://github.com/{repo}.git",
+                str(target),
+            )
+        # A bare clone maps branches straight onto refs/heads, so a plain fetch with --prune keeps
+        # them in step, deleted branches included. --tags also moves a tag that was re-pointed.
         _git(
-            None,
-            "clone",
-            "--bare",
-            "--filter=blob:none",
+            target,
+            "fetch",
             "--quiet",
-            f"https://github.com/{repo}.git",
-            str(target),
+            "--prune",
+            "--prune-tags",
+            "--tags",
+            "--force",
+            "origin",
+            "+refs/heads/*:refs/heads/*",
         )
-    # A bare clone maps branches straight onto refs/heads, so a plain fetch with --prune keeps
-    # them in step, deleted branches included. --tags also moves a tag that was re-pointed.
-    _git(
-        target,
-        "fetch",
-        "--quiet",
-        "--prune",
-        "--prune-tags",
-        "--tags",
-        "--force",
-        "origin",
-        "+refs/heads/*:refs/heads/*",
-    )
+    except (OSError, RuntimeError) as exc:
+        verb, consequence = ("update", "may be out of date") if existed else ("make", "will be left out")
+        _log(f"  could not {verb} the clone, so the release charts {consequence}: {exc}")
+        return None
     return target
 
 
