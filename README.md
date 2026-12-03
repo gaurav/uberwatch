@@ -43,7 +43,8 @@ on from there.
 
 `fetch` also keeps a bare clone of the repository without file contents (commits and trees only;
 about 30 MB for Babel), cloned anonymously over HTTPS, so release charts work only for public
-repositories.
+repositories. If the clone cannot be made (a private repository, no `git`), `fetch` says so and
+the dashboard is built without them.
 
 Everything is written under `data/`, which git ignores:
 

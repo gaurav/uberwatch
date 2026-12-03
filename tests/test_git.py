@@ -6,6 +6,8 @@ import subprocess
 
 import pytest
 
+from uberwatch import git, render
+from uberwatch.config import RepoConfig
 from uberwatch.git import ELSEWHERE, UNRELEASED, release_membership
 
 ANY_VERSION = re.compile(r"^v\d")
@@ -119,3 +121,22 @@ def test_merges_into_a_side_branch(repo):
     m = release_membership(repo.path, [release("v1")], "main", [side, stuck], ANY_VERSION)
 
     assert m.of_commit == {side: "v1", stuck: ELSEWHERE}
+
+
+def test_a_clone_that_cannot_be_made_is_reported_not_raised(tmp_path, monkeypatch, capsys):
+    def no_git(*args):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(git, "_git", no_git)
+    assert git.sync_clone("o/private", tmp_path) is None
+    assert "could not make the clone, so the release charts will be left out" in capsys.readouterr().err
+
+
+def test_build_goes_on_without_release_charts_when_the_clone_is_unreadable(tmp_path, capsys):
+    (tmp_path / "git").mkdir()
+    (tmp_path / "git" / "HEAD").write_text("not a repository\n")
+    meta = {"releases": [release("v1")], "defaultBranchRef": {"name": "main"}}
+    config = RepoConfig()
+
+    assert render._membership(tmp_path, meta, [], config) is None
+    assert "no release charts" in capsys.readouterr().err
