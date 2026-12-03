@@ -4,7 +4,8 @@ Output, under data/<owner>/<repo>/raw/:
 
     issues.jsonl   one issue per line, as GitHub's GraphQL API returns it, except that the
     pulls.jsonl    paged connections are flattened: `timeline`, `files`, `commits` are plain lists
-    meta.json      when the fetch ran, the repository's milestones and labels, GitHub's own totals
+    meta.json      when the fetch ran, the repository's milestones, labels and releases, GitHub's
+                   own totals
 
 Two passes. The first lists every item's node ID and `updatedAt`, a hundred to a request. The
 second loads each item that is new or has changed since the copy on disk, ONE ITEM PER REQUEST,
@@ -132,7 +133,7 @@ _ISSUE_NODE = (
 _PR_NODE = (
     _COMMON_FIELDS
     + """
-  isDraft mergedAt mergedBy { login }
+  isDraft mergedAt mergedBy { login } mergeCommit { oid }
   additions deletions changedFiles baseRefName headRefName reviewDecision
   body
   closingIssuesReferences(first: 20) { nodes { number } }
@@ -211,6 +212,22 @@ query($owner: String!, $name: String!) {
     mergedPullRequests: pullRequests(states: MERGED) { totalCount }
     milestones(first: 100) { totalCount nodes { title state dueOn createdAt closedAt } }
     labels(first: 100) { totalCount nodes { name color } }
+    releases(first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { %(release)s }
+    }
+  }
+  rateLimit { cost remaining resetAt }
+}
+""" % {"release": "tagName name publishedAt isPrerelease isDraft"}
+
+_MORE_RELEASES_QUERY = """
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    releases(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { tagName name publishedAt isPrerelease isDraft }
+    }
   }
   rateLimit { cost remaining resetAt }
 }
@@ -222,7 +239,7 @@ MAX_FILES = 1000
 
 
 # Bump when the selection changes, so copies fetched with the old one are not reused.
-RAW_SCHEMA = 2
+RAW_SCHEMA = 3
 
 # Simultaneous requests. Six fetched 2,600 items in four minutes without tripping GitHub's
 # secondary (too fast) rate limit; the client backs off and carries on if that ever changes.
@@ -242,6 +259,7 @@ def fetch_repo(
         meta = client.graphql(_META_QUERY, {"owner": owner, "name": name})["repository"]
         meta["milestones"] = meta["milestones"]["nodes"]
         meta["labels"] = meta["labels"]["nodes"]
+        meta["releases"] = _all_releases(client, owner, name, meta.get("releases"))
         meta["fetchedAt"] = datetime.now(UTC).isoformat(timespec="seconds")
         meta["schema"] = RAW_SCHEMA
 
@@ -262,6 +280,19 @@ def fetch_repo(
         f"{client.requests} requests, {client.rate_remaining} left on the rate limit"
     )
     return raw
+
+
+def _all_releases(
+    client: Client, owner: str, name: str, first_page: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Every release, drafts included (a token that cannot see drafts simply gets none)."""
+    page = first_page or {"nodes": [], "pageInfo": {"hasNextPage": False}}
+    releases = [node for node in page["nodes"] if node]
+    while page["pageInfo"]["hasNextPage"]:
+        variables = {"owner": owner, "name": name, "cursor": page["pageInfo"]["endCursor"]}
+        page = client.graphql(_MORE_RELEASES_QUERY, variables)["repository"]["releases"]
+        releases.extend(node for node in page["nodes"] if node)
+    return releases
 
 
 def _stored_schema(raw: Path) -> int | None:
