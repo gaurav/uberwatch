@@ -24,6 +24,8 @@ DAY = 86400.0
 
 def floor_period(when: datetime, unit: str) -> datetime:
     day = when.replace(hour=0, minute=0, second=0, microsecond=0)
+    if unit == "day":
+        return day
     if unit == "week":
         return day - timedelta(days=day.weekday())
     if unit == "month":
@@ -36,6 +38,8 @@ def floor_period(when: datetime, unit: str) -> datetime:
 
 
 def next_period(start: datetime, unit: str) -> datetime:
+    if unit == "day":
+        return start + timedelta(days=1)
     if unit == "week":
         return start + timedelta(days=7)
     months = {"month": 1, "quarter": 3, "year": 12}[unit]
@@ -542,6 +546,48 @@ def assistance(prs: list[Item], unit: str) -> list[dict[str, Any]]:
     ]
 
 
+def recent_prs(prs: list[Item], now: datetime, unit: str, count: int) -> dict[str, Any]:
+    """Pull requests opened and merged in each of the last `count` days or weeks.
+
+    Each opened pull request carries its fate (merged in the same period, merged later, closed
+    unmerged, still open), and each merged one whether it was opened in the same period or
+    earlier, so that the page can colour either side by fate or by `assisted`. "Opened" is when
+    the pull request was created: a reopened one is not counted again.
+    """
+    periods = [floor_period(now, unit)]
+    while len(periods) < count:
+        periods.insert(0, floor_period(periods[0] - timedelta(seconds=1), unit))
+    first = periods[0]
+    counts: Counter[tuple[datetime, str, str, str]] = Counter()
+    for pr in prs:
+        opened = floor_period(pr.created, unit)
+        merged = floor_period(pr.merged, unit) if pr.merged else None
+        assisted = ASSISTANCE[pr.assisted]
+        if opened >= first:
+            if merged == opened:
+                fate = f"Merged the same {unit}"
+            elif merged is not None:
+                fate = "Merged later"
+            elif pr.state == "closed":
+                fate = "Closed without merging"
+            elif pr.is_draft:
+                fate = "Still open as a draft"
+            else:
+                fate = "Still open"
+            counts[opened, "opened", fate, assisted] += 1
+        if merged is not None and merged >= first:
+            when = f"Opened the same {unit}" if opened == merged else "Opened earlier"
+            counts[merged, "merged", when, assisted] += 1
+    return {
+        "unit": unit,
+        "periods": [day(start) for start in periods],
+        "rows": [
+            {"date": day(start), "side": side, "fate": fate, "assisted": assisted, "count": n}
+            for (start, side, fate, assisted), n in sorted(counts.items())
+        ],
+    }
+
+
 # --- the item table and the headline numbers -------------------------------------------------
 
 
@@ -775,6 +821,7 @@ def build_dashboard(
         "paths": path_heat(prs, coarse, config.path_depth),
         "people": people(items),
         "assistance": assistance(prs, coarse),
+        "recentPrs": {"day": recent_prs(prs, now, "day", 90), "week": recent_prs(prs, now, "week", 52)},
         "items": item_rows(items, config, now),
         "checks": {
             "issues": len(issues),
