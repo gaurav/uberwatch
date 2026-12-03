@@ -634,6 +634,48 @@
       };
     },
 
+    mergeTable() {
+      const group = colourBy.mergeTable;
+      const short = { "People (bots excluded)": "People", "Names an LLM tool": "LLM tool named", "No LLM tool named": "No LLM tool", "Bot account": "Bots" };
+      const node = document.createElement("div");
+      node.append(switchNode("mergeTable", "Authors", DATA.mergeTimes.groups.map((g) => [g, short[g] || g])));
+      const days = (v) => (v == null ? "–" : v < 10 ? v.toFixed(1) : String(Math.round(v)));
+      const pct = (v) => (v == null ? "–" : Math.round(v * 100) + "%");
+      const columns = [
+        ["Merged in", (d) => d.window, false],
+        ["Merged", (d) => String(d.merged), true],
+        ["Median days", (d) => days(d.median), true],
+        ["Middle half", (d) => (d.p25 == null ? "–" : `${days(d.p25)}–${days(d.p75)}`), true],
+        ["90th percentile", (d) => days(d.p90), true],
+        ["Within a day", (d) => pct(d.day), true],
+        ["Within a week", (d) => pct(d.week), true],
+      ];
+      const table = document.createElement("table");
+      table.className = "merge-table";
+      const head = table.createTHead().insertRow();
+      for (const [title, , numeric] of columns) {
+        const th = document.createElement("th");
+        th.textContent = title;
+        if (numeric) th.className = "num";
+        head.append(th);
+      }
+      const body = table.createTBody();
+      for (const row of DATA.mergeTimes.rows.filter((d) => d.group === group)) {
+        const tr = body.insertRow();
+        for (const [index, [, value, numeric]] of columns.entries()) {
+          const td = tr.insertCell();
+          td.textContent = value(row);
+          td.className = [numeric ? "num" : "", index > 1 && row.merged < 5 ? "few" : ""].join(" ").trim();
+        }
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "table-wrap";
+      wrap.style.marginTop = "10px";
+      wrap.append(table);
+      node.append(wrap);
+      return { node };
+    },
+
     recentDay: (width) => recentFlow(width, DATA.recentPrs.day, "recentDay"),
     recentWeek: (width) => recentFlow(width, DATA.recentPrs.week, "recentWeek"),
 
@@ -648,7 +690,30 @@
 
   // Which colouring each recent-pull-requests card shows. Kept here, not in the card, so that a
   // redraw on resize or a theme change keeps the reader's choice.
-  const colourBy = { recentDay: "assisted", recentWeek: "fate" };
+  const colourBy = { recentDay: "assisted", recentWeek: "fate", mergeTable: "People (bots excluded)" };
+
+  // A row of buttons choosing one of `options` ([value, label]) for card `name`; a click stores
+  // the choice in `colourBy` and redraws that card alone.
+  function switchNode(name, caption, options) {
+    const toggle = document.createElement("div");
+    toggle.className = "switch";
+    toggle.setAttribute("role", "group");
+    const label = document.createElement("span");
+    label.textContent = caption;
+    toggle.append(label);
+    for (const [value, text] of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.setAttribute("aria-pressed", String(colourBy[name] === value));
+      button.addEventListener("click", () => {
+        colourBy[name] = value;
+        drawCard(document.querySelector(`[data-chart="${name}"]`));
+      });
+      toggle.append(button);
+    }
+    return toggle;
+  }
   const ASSISTED = ["No LLM tool named", "Names an LLM tool", "Bot account"];
 
   function recentFlow(width, source, name) {
@@ -696,24 +761,7 @@
     ].join("\n");
 
     const node = document.createElement("div");
-    const toggle = document.createElement("div");
-    toggle.className = "switch";
-    toggle.setAttribute("role", "group");
-    const caption = document.createElement("span");
-    caption.textContent = "Colour by";
-    toggle.append(caption);
-    for (const [value, text] of [["fate", "outcome"], ["assisted", "LLM tool"]]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = text;
-      button.setAttribute("aria-pressed", String(mode === value));
-      button.addEventListener("click", () => {
-        colourBy[name] = value;
-        drawCard(document.querySelector(`[data-chart="${name}"]`));
-      });
-      toggle.append(button);
-    }
-    node.append(toggle);
+    node.append(switchNode(name, "Colour by", [["fate", "outcome"], ["assisted", "LLM tool"]]));
     node.append(plot({
       width, height: 300,
       x: { label: null, domain: [periods[0].start, periods[periods.length - 1].end] },

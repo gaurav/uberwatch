@@ -121,8 +121,11 @@ td.num, th.num { text-align: right; }
 .pr-list h4:first-child { margin-top: 0; }
 .pr-list td.title { white-space: normal; min-width: 18ch; }
 .pr-list .table-wrap { max-height: 420px; }
-.switch { display: inline-flex; white-space: nowrap; margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; font-size: 13px; }
+.switch { display: inline-flex; flex-wrap: wrap; max-width: 100%; margin-top: 10px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; font-size: 13px; }
+.switch > * { white-space: nowrap; }
 .switch span { padding: 4px 8px 4px 10px; color: var(--muted); }
 .switch button { font: inherit; color: var(--text-secondary); background: transparent; border: 0; border-left: 1px solid var(--border); padding: 4px 10px; cursor: pointer; }
 .switch button[aria-pressed="true"] { background: var(--grid); color: var(--text-primary); font-weight: 600; }
+td.few { color: var(--muted); }
+.merge-table td:first-child { font-weight: 600; }
 .error { color: var(--text-secondary); font-size: 13px; padding: 12px 0; }
