@@ -61,6 +61,7 @@ data/<owner>/<repo>/site/index.html    the dashboard, with that data embedded
 | Section | Charts |
 |---|---|
 | Releases | merged pull requests per release, and those merged since the last one; what the next release will contain |
+| Recent | pull requests opened and merged per day for the last 90 days and per week for the last 52, coloured by what became of them or by whether an LLM tool is named |
 | Accumulation | open issues and pull requests over time; opened against closed per week; the open backlog split by milestone, and by the year issues were opened |
 | Lifelines | every issue and pull request as a line from opened to closed; open issues by age against time since the last comment |
 | Speed | the share of items still open N days after opening (survival curves); days to merge; who had reviewed a pull request when it merged; open pull requests by where they are waiting |
