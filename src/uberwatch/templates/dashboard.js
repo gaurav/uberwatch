@@ -403,7 +403,7 @@
       const warnings = [];
       if (R.ignoredTags.length) {
         warnings.push([
-          `${R.ignoredTags.length} tag${R.ignoredTags.length === 1 ? " looks" : "s look"} like a release but ${R.ignoredTags.length === 1 ? "has" : "have"} no GitHub release, so ${R.ignoredTags.length === 1 ? "it is" : "they are"} not counted: their pull requests are counted in the next published release after them, or as unreleased. Publishing a release for each would split these bars properly: `,
+          `${R.ignoredTags.length} tag${R.ignoredTags.length === 1 ? " looks" : "s look"} like a version number but ${R.ignoredTags.length === 1 ? "has" : "have"} no GitHub release, so ${R.ignoredTags.length === 1 ? "it is" : "they are"} not counted: their pull requests are counted in the next published release after them, or as unreleased. Publishing a release for each would split these bars properly: `,
           R.ignoredTags.map((t) => `${t.tag} (${fullDay(new Date(t.date))})`).join(", "), ".",
         ]);
       }

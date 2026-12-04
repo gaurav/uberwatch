@@ -49,14 +49,13 @@ def _membership(base: Path, meta: dict, items: list, config) -> Membership | Non
             meta.get("releases") or [],
             (meta.get("defaultBranchRef") or {}).get("name"),
             [i.merge_commit for i in items if i.kind == "pr" and i.merge_commit],
-            config.release_like_tags,
         )
     except (OSError, RuntimeError) as exc:  # git missing, or the clone damaged
         print(f"Could not read the clone at {git_dir}, so no release charts: {exc}", file=sys.stderr)
         return None
     if membership.ignored_tags:
         names = ", ".join(tag["tag"] for tag in membership.ignored_tags)
-        print(f"Tags that look like releases but have no GitHub release: {names}", file=sys.stderr)
+        print(f"Tags that look like versions but have no GitHub release: {names}", file=sys.stderr)
     return membership
 
 
