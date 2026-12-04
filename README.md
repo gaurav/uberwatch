@@ -90,9 +90,8 @@ Four stages, one module each in `src/uberwatch/`:
    [Observable Plot](https://observablehq.com/plot/) and d3-sankey, loaded from a CDN.
 
 `repos.toml` holds per-repository settings: how milestones are grouped into the bands the
-backlog and flow charts use, which accounts are bots, how deep a path counts as an "area", which
-tag names look like releases. A repository with no entry gets its six busiest milestones as
-bands.
+backlog and flow charts use, which accounts are bots, how deep a path counts as an "area". A
+repository with no entry gets its six busiest milestones as bands.
 
 ```sh
 uv run pytest
@@ -130,9 +129,9 @@ the charts look right is still for a person to judge, from the screenshots.
   under both names, so the patterns in `repos.toml` have to match the old names too.
 - **A release is a published GitHub release, nothing else.** A pull request counts in the
   first release (ordered by the date of the tagged commit, not by publication) whose history
-  holds its merge commit. A tag with no release is not counted even if it looks like one; tags
-  matching `release_like_tags` are listed in a warning on the page instead, so that the fix is
-  to publish the missing release, not to teach the dashboard which tags are releases.
+  holds its merge commit. A tag with no release is not counted. One that looks like a version
+  number (`v1.2`, `1.2.3`, `v0.9.1-pre1`) is listed in a warning on the page, so that the fix
+  is to publish the missing release; any other tag (a date, `nightly`) is ignored.
 - **"Names an LLM tool" is a rough signal.** It means a commit co-author or the pull request
   description mentions one. Work done with a tool that left no such trace is not counted.
 

@@ -76,13 +76,19 @@ class Membership:
     # merge commit oid -> the tag of the first release whose history holds it, or one of
     # UNRELEASED (on the default branch, in no release yet) or ELSEWHERE (on neither).
     of_commit: dict[str, str] = field(default_factory=dict)
-    # Tags that look like releases (by the repository's `release_like_tags`) but are not
-    # published GitHub releases, so they are not counted: [{tag, date}].
+    # Tags that look like version numbers (VERSION_TAG) but are not published GitHub releases,
+    # so they are not counted: [{tag, date}].
     ignored_tags: list[dict[str, Any]] = field(default_factory=list)
     # Published releases whose tag is not in the clone (deleted, or never pushed).
     missing_tags: list[str] = field(default_factory=list)
     default_branch: str | None = None
 
+
+# A tag that looks like a version number: an optional "v", then MAJOR.MINOR with an optional
+# .PATCH (Babel's own releases have two parts, v1.18), an optional -prerelease and +build. Only
+# such a tag is listed when it has no published release; anything else (a date, "nightly") is
+# ignored, since a release that is needed will be noticed missing and made anyway.
+VERSION_TAG = re.compile(r"^v?\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
 
 UNRELEASED = ":unreleased"
 ELSEWHERE = ":elsewhere"
@@ -93,7 +99,6 @@ def release_membership(
     releases: list[dict[str, Any]],
     default_branch: str | None,
     merge_oids: list[str],
-    release_like: re.Pattern[str],
 ) -> Membership:
     """Give every merge commit the earliest release whose history contains it.
 
@@ -123,7 +128,7 @@ def release_membership(
     result.ignored_tags = [
         {"tag": tag, "date": date.isoformat()}
         for tag, (_, date) in sorted(tags.items(), key=lambda kv: kv[1][1])
-        if tag not in released_tags and release_like.search(tag)
+        if tag not in released_tags and VERSION_TAG.search(tag)
     ]
 
     wanted = set(merge_oids)
