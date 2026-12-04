@@ -80,7 +80,8 @@
 
   function addUnit(start, unit) {
     const next = new Date(start);
-    if (unit === "week") next.setUTCDate(next.getUTCDate() + 7);
+    if (unit === "day") next.setUTCDate(next.getUTCDate() + 1);
+    else if (unit === "week") next.setUTCDate(next.getUTCDate() + 7);
     else next.setUTCMonth(next.getUTCMonth() + { month: 1, quarter: 3, year: 12 }[unit]);
     return next;
   }
@@ -633,6 +634,9 @@
       };
     },
 
+    recentDay: (width) => recentFlow(width, DATA.recentPrs.day, "recentDay"),
+    recentWeek: (width) => recentFlow(width, DATA.recentPrs.week, "recentWeek"),
+
     assistance(width) {
       const order = ["No LLM tool named", "Names an LLM tool", "Bot account"];
       const color = { domain: order, range: C.series.slice(0, 3) };
@@ -641,6 +645,103 @@
   };
 
   // ---- chart builders shared by several entries ---------------------------------------------
+
+  // Which colouring each recent-pull-requests card shows. Kept here, not in the card, so that a
+  // redraw on resize or a theme change keeps the reader's choice.
+  const colourBy = { recentDay: "assisted", recentWeek: "fate" };
+  const ASSISTED = ["No LLM tool named", "Names an LLM tool", "Bot account"];
+
+  function recentFlow(width, source, name) {
+    const unit = source.unit;
+    const mode = colourBy[name];
+    const sameMerged = `Merged the same ${unit}`;
+    const sameOpened = `Opened the same ${unit}`;
+    // Stacking order, nearest the axis first, so "same period" sits against the line on both sides.
+    const above = mode === "fate" ? [sameMerged, "Merged later", "Closed without merging", "Still open", "Still open as a draft"] : ASSISTED;
+    const below = mode === "fate" ? [sameOpened, "Opened earlier"] : ASSISTED;
+    const merged = C.series[1];
+    const faded = d3.interpolateRgb(merged, C.surface)(0.55);
+    const colour = mode === "fate"
+      ? { [sameMerged]: merged, "Merged later": C.series[3], "Closed without merging": C.series[2], "Still open": C.series[0],
+          "Still open as a draft": C.neutral, [sameOpened]: merged, "Opened earlier": faded }
+      : Object.fromEntries(ASSISTED.map((k, i) => [k, C.series[i]]));
+
+    const key = (d) => (mode === "fate" ? d.fate : d.assisted);
+    const count = d3.rollup(source.rows, (v) => d3.sum(v, (d) => d.count), (d) => d.date, (d) => d.side, key);
+    const last = source.periods[source.periods.length - 1];
+    const periods = source.periods.map((p) => {
+      const start = date(p);
+      const label = (unit === "day" ? fullDay(start) : periodName(start, unit)) + (p === last ? " (so far)" : "");
+      const get = (side, k) => count.get(p)?.get(side)?.get(k) || 0;
+      return { date: p, start, end: addUnit(start, unit), label, get };
+    });
+    const rects = [];
+    for (const period of periods) {
+      for (const [side, order, sign] of [["opened", above, 1], ["merged", below, -1]]) {
+        let acc = 0;
+        for (const k of order) {
+          const n = period.get(side, k);
+          if (!n) continue;
+          rects.push({ ...period, side, k, n, y1: sign * acc, y2: sign * (acc + n) });
+          acc += n;
+        }
+      }
+    }
+    const total = (period, side, order) => d3.sum(order, (k) => period.get(side, k));
+    const lines = (period, side, order) => order.filter((k) => period.get(side, k)).map((k) => `  ${k}: ${period.get(side, k)}`);
+    const tip = (period) => [
+      period.label,
+      `${total(period, "opened", above)} opened`, ...lines(period, "opened", above),
+      `${total(period, "merged", below)} merged`, ...lines(period, "merged", below),
+    ].join("\n");
+
+    const node = document.createElement("div");
+    const toggle = document.createElement("div");
+    toggle.className = "switch";
+    toggle.setAttribute("role", "group");
+    const caption = document.createElement("span");
+    caption.textContent = "Colour by";
+    toggle.append(caption);
+    for (const [value, text] of [["fate", "outcome"], ["assisted", "LLM tool"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.setAttribute("aria-pressed", String(mode === value));
+      button.addEventListener("click", () => {
+        colourBy[name] = value;
+        drawCard(document.querySelector(`[data-chart="${name}"]`));
+      });
+      toggle.append(button);
+    }
+    node.append(toggle);
+    node.append(plot({
+      width, height: 300,
+      x: { label: null, domain: [periods[0].start, periods[periods.length - 1].end] },
+      // A little headroom, so that a bar of exactly a tick's height (25) does not run into the frame.
+      y: { label: "↑ opened · merged ↓", grid: true, nice: true, tickFormat: (v) => Math.abs(v),
+           domain: [1.05 * Math.min(-1, d3.min(rects, (d) => d.y2) || 0), 1.05 * Math.max(1, d3.max(rects, (d) => d.y2) || 0)] },
+      marks: [
+        Plot.rect(rects, { x1: "start", x2: "end", y1: "y1", y2: "y2", fill: (d) => colour[d.k], ...hairGap(width - 60, periods.length) }),
+        Plot.ruleY([0], { stroke: C.axis }),
+        ...crosshair(periods, (d) => new Date((+d.start + +d.end) / 2), tip),
+      ],
+    }));
+
+    const legend = mode === "fate"
+      ? [...above.map((k) => ({ label: k, color: colour[k] })), { label: "Merged, opened earlier (below the line)", color: faded }]
+      : ASSISTED.map((k) => ({ label: k, color: colour[k] }));
+    return {
+      node,
+      legend,
+      table: periods.map((period) => Object.fromEntries([
+        [unit, period.date],
+        ["opened", total(period, "opened", above)],
+        ...above.map((k) => [k, period.get("opened", k)]),
+        ["merged", total(period, "merged", below)],
+        ...(mode === "fate" ? below.map((k) => ["merged, " + k.toLowerCase(), period.get("merged", k)]) : []),
+      ])),
+    };
+  }
 
   function stackedBacklog(width, source, key, color) {
     const rows = source.map((d) => ({ ...d, at: date(d.date) }));
@@ -878,21 +979,23 @@
 
   function draw() {
     C = tokens();
-    for (const card of document.querySelectorAll("[data-chart]")) {
-      card.querySelectorAll(".chart, .legend, details").forEach((old) => old.remove());
-      const holder = document.createElement("div");
-      holder.className = "chart";
-      card.append(holder);
-      const width = Math.max(320, Math.floor(holder.getBoundingClientRect().width));
-      try {
-        const result = charts[card.dataset.chart](width);
-        holder.append(result.node);
-        if (result.legend) card.append(legendNode(result.legend));
-        if (result.table && result.table.length) card.append(tableNode(result.table));
-      } catch (error) {
-        console.error(card.dataset.chart, error);
-        holder.append(message(`This chart could not be drawn: ${error.message}`));
-      }
+    for (const card of document.querySelectorAll("[data-chart]")) drawCard(card);
+  }
+
+  function drawCard(card) {
+    card.querySelectorAll(".chart, .legend, details").forEach((old) => old.remove());
+    const holder = document.createElement("div");
+    holder.className = "chart";
+    card.append(holder);
+    const width = Math.max(320, Math.floor(holder.getBoundingClientRect().width));
+    try {
+      const result = charts[card.dataset.chart](width);
+      holder.append(result.node);
+      if (result.legend) card.append(legendNode(result.legend));
+      if (result.table && result.table.length) card.append(tableNode(result.table));
+    } catch (error) {
+      console.error(card.dataset.chart, error);
+      holder.append(message(`This chart could not be drawn: ${error.message}`));
     }
   }
 

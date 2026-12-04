@@ -217,3 +217,49 @@ def test_releases_counts_merged_pull_requests_per_release():
     assert [p["number"] for p in data["elsewhere"]] == [4, 5]
     assert data["ignoredTags"][0]["tag"] == "v1.0.1"
     assert metrics.releases(prs, None) == {"available": False}
+
+
+def test_floor_and_next_period_by_day():
+    assert metrics.floor_period(at("2024-03-05T17:30:00"), "day") == at("2024-03-05")
+    assert metrics.next_period(at("2024-02-29"), "day") == at("2024-03-01")
+
+
+def finished(number, created, ended, *, merged=True, **fields):
+    """A pull request opened at `created` and merged (or closed unmerged) at `ended`."""
+    timeline = ([event("MergedEvent", ended)] if merged else []) + [closed(ended)]
+    extra = {"mergedAt": ended} if merged else {}
+    return pull(
+        number, created, timeline, state="MERGED" if merged else "CLOSED", closedAt=ended, **extra, **fields
+    )
+
+
+def test_recent_prs_by_week():
+    # 2024-07-01 is a Monday, so with NOW in it the window is the four weeks from 10 June.
+    prs = build_items(
+        [],
+        [
+            finished(1, "2024-06-10T09:00:00Z", "2024-06-12T09:00:00Z"),  # merged the same week
+            finished(2, "2024-06-11T09:00:00Z", "2024-06-25T09:00:00Z"),  # merged later
+            finished(3, "2024-06-18T09:00:00Z", "2024-06-19T09:00:00Z", merged=False),
+            pull(4, "2024-06-26T09:00:00Z", isDraft=True),
+            pull(5, "2024-06-27T09:00:00Z"),
+            finished(6, "2024-05-01T09:00:00Z", "2024-06-20T09:00:00Z"),  # opened before the window
+            pull(7, "2024-06-09T23:00:00Z"),  # Sunday: the week before the window
+        ],
+    )
+
+    data = metrics.recent_prs(prs, NOW, "week", 4)
+
+    assert data["periods"] == ["2024-06-10", "2024-06-17", "2024-06-24", "2024-07-01"]
+    got = {(r["date"], r["side"], r["fate"]): r["count"] for r in data["rows"]}
+    assert got == {
+        ("2024-06-10", "opened", "Merged the same week"): 1,
+        ("2024-06-10", "opened", "Merged later"): 1,
+        ("2024-06-10", "merged", "Opened the same week"): 1,
+        ("2024-06-17", "opened", "Closed without merging"): 1,
+        ("2024-06-17", "merged", "Opened earlier"): 1,
+        ("2024-06-24", "opened", "Still open as a draft"): 1,
+        ("2024-06-24", "opened", "Still open"): 1,
+        ("2024-06-24", "merged", "Opened earlier"): 1,
+    }
+    assert {r["assisted"] for r in data["rows"]} == {"No LLM tool named"}
