@@ -83,6 +83,8 @@ class Item:
     started_as_draft: bool = False
     ready_at: datetime | None = None  # first moment it was not a draft
     merged_by: str | None = None
+    merge_commit: str | None = None  # the commit the merge left on the base branch
+    base_ref: str | None = None
     additions: int = 0
     deletions: int = 0
     files: list[str] = field(default_factory=list)
@@ -161,6 +163,8 @@ def _build(raw: dict[str, Any], kind: str, llm: re.Pattern[str], bots: frozenset
     if kind == "pr":
         item.is_draft = bool(raw.get("isDraft"))
         item.merged_by = (raw.get("mergedBy") or {}).get("login")
+        item.merge_commit = (raw.get("mergeCommit") or {}).get("oid")
+        item.base_ref = raw.get("baseRefName")
         item.additions = raw.get("additions") or 0
         item.deletions = raw.get("deletions") or 0
         item.files = [f["path"] for f in raw.get("files") or []]

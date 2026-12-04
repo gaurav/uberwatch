@@ -14,7 +14,7 @@ your own machine. Nothing is published and nothing runs on a schedule yet; see
 
 ## Use
 
-Needs [uv](https://docs.astral.sh/uv/) and a GitHub token: `GH_TOKEN` or `GITHUB_TOKEN` in the
+Needs [uv](https://docs.astral.sh/uv/), `git`, and a GitHub token: `GH_TOKEN` or `GITHUB_TOKEN` in the
 environment, or a logged-in `gh` CLI.
 
 ```sh
@@ -30,12 +30,18 @@ for Uberon, against GitHub's 5,000 an hour). Later fetches only re-request items
 fails partway, or runs out of the hour's requests, keeps what it got; the same command carries
 on from there.
 
+`fetch` also keeps a bare clone of the repository without file contents (commits and trees only;
+about 30 MB for Babel), cloned anonymously over HTTPS, so release charts work only for public
+repositories. If the clone cannot be made (a private repository, no `git`), `fetch` says so and
+the dashboard is built without them.
+
 Everything is written under `data/`, which git ignores:
 
 ```
 data/<owner>/<repo>/raw/issues.jsonl   one issue per line, with its timeline
 data/<owner>/<repo>/raw/pulls.jsonl    one pull request per line, with timeline, files, commits
-data/<owner>/<repo>/raw/meta.json      fetch time, milestones, labels, GitHub's own totals
+data/<owner>/<repo>/raw/meta.json      fetch time, milestones, labels, releases, GitHub's own totals
+data/<owner>/<repo>/git/               bare clone, blob-less: which release holds which merge
 data/<owner>/<repo>/dashboard.json     every chart's data
 data/<owner>/<repo>/site/index.html    the dashboard, with that data embedded
 ```
@@ -44,6 +50,7 @@ data/<owner>/<repo>/site/index.html    the dashboard, with that data embedded
 
 | Section | Charts |
 |---|---|
+| Releases | merged pull requests per release, and those merged since the last one; what the next release will contain |
 | Accumulation | open issues and pull requests over time; opened against closed per week; the open backlog split by milestone, and by the year issues were opened |
 | Lifelines | every issue and pull request as a line from opened to closed; open issues by age against time since the last comment |
 | Speed | the share of items still open N days after opening (survival curves); days to merge; who had reviewed a pull request when it merged; open pull requests by where they are waiting |
@@ -63,7 +70,8 @@ Four stages, one module each in `src/uberwatch/`:
 2. **`events.py`** replays each timeline. GitHub only reports what an item looks like now; the
    timeline says what happened to it, so replaying it gives the spans during which the item was
    open, which milestone it was in, and when a pull request stopped being a draft. Each replay
-   is checked against the item's present state.
+   is checked against the item's present state. Alongside it, **`git.py`** asks the local
+   clone which release each pull request's merge commit first appears in.
 3. **`metrics.py`** turns the replayed items into each chart's rows. These are pure functions,
    and `now` is the time of the fetch, so the same data always builds the same dashboard.
 4. **`render.py`** writes the page from `templates/`. Charts are drawn in the browser with
@@ -97,6 +105,11 @@ look. Three bugs in the first version only showed up this way:
   after issues were put in it.
 - **Milestone events carry the title at the time.** A renamed milestone appears in the history
   under both names, so the patterns in `repos.toml` have to match the old names too.
+- **A release is a published GitHub release, nothing else.** A pull request counts in the
+  first release (ordered by the date of the tagged commit, not by publication) whose history
+  holds its merge commit. A tag with no release is not counted. One that looks like a version
+  number (`v1.2`, `1.2.3`, `v0.9.1-pre1`) is listed in a warning on the page, so that the fix
+  is to publish the missing release; any other tag (a date, `nightly`) is ignored.
 - **"Names an LLM tool" is a rough signal.** It means a commit co-author or the pull request
   description mentions one. Work done with a tool that left no such trace is not counted.
 

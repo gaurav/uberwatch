@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .fetch import DATA_ROOT, fetch_repo
+from .fetch import DATA_ROOT, fetch_repo, repo_dir
+from .git import sync_clone
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -19,6 +20,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command in ("fetch", "all"):
         fetch_repo(args.repo, root=args.data, full=args.full)
+        sync_clone(args.repo, repo_dir(args.repo, args.data))
     if args.command in ("build", "all"):
         # Imported here so that `fetch` works while the dashboard code is broken or half-written.
         from .render import build_site

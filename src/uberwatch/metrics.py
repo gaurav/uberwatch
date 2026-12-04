@@ -14,6 +14,7 @@ from typing import Any
 
 from .config import NO_MILESTONE, RepoConfig
 from .events import Item
+from .git import ELSEWHERE, UNRELEASED, Membership
 
 DAY = 86400.0
 
@@ -544,6 +545,71 @@ def assistance(prs: list[Item], unit: str) -> list[dict[str, Any]]:
 # --- the item table and the headline numbers -------------------------------------------------
 
 
+# --- releases --------------------------------------------------------------------------------
+
+
+def releases(prs: list[Item], membership: Membership | None) -> dict[str, Any]:
+    """Merged pull requests per release, and those merged since the last one.
+
+    A pull request belongs to the first release whose history holds its merge commit (see
+    git.py), so one merged before the first release counts in the first release.
+    """
+    if membership is None:
+        return {"available": False}
+
+    def row(pr: Item) -> dict[str, Any]:
+        return {
+            "number": pr.number,
+            "title": pr.title,
+            "url": pr.url,
+            "author": pr.author,
+            "bot": pr.author_is_bot,
+            "merged": day(pr.merged),
+            "base": pr.base_ref,
+        }
+
+    by_place: dict[str, list[Item]] = defaultdict(list)
+    unplaced: list[Item] = []
+    for pr in prs:
+        if pr.state != "merged":
+            continue
+        place = membership.of_commit.get(pr.merge_commit or "")
+        if place is None:
+            unplaced.append(pr)  # no merge commit recorded, or it is not in the clone
+        else:
+            by_place[place].append(pr)
+
+    def counts(group: list[Item]) -> dict[str, Any]:
+        bots = sum(1 for pr in group if pr.author_is_bot)
+        return {"total": len(group), "people": len(group) - bots, "bots": bots}
+
+    rows = []
+    for release in membership.releases:
+        group = sorted(by_place.get(release["tag"], []), key=lambda pr: pr.merged or pr.created)
+        rows.append({**release, **counts(group), "prs": [pr.number for pr in group]})
+    pending = sorted(by_place.get(UNRELEASED, []), key=lambda pr: pr.merged or pr.created, reverse=True)
+    elsewhere = sorted(by_place.get(ELSEWHERE, []) + unplaced, key=lambda pr: pr.number)
+    default = membership.default_branch
+    waiting = sorted(
+        (pr for pr in prs if pr.state == "open" and pr.base_ref == default),
+        key=lambda pr: pr.created,
+    )
+    return {
+        "available": True,
+        "defaultBranch": default,
+        "releases": rows,
+        "next": {
+            **counts(pending),
+            "since": rows[-1]["tag"] if rows else None,
+            "prs": [row(pr) for pr in pending],
+        },
+        "open": [{**row(pr), "created": day(pr.created), "draft": pr.is_draft} for pr in waiting],
+        "elsewhere": [row(pr) for pr in elsewhere],
+        "ignoredTags": membership.ignored_tags,
+        "missingTags": membership.missing_tags,
+    }
+
+
 def item_rows(items: list[Item], config: RepoConfig, now: datetime) -> list[dict[str, Any]]:
     """One row per item for the charts that draw every item: lifelines, the stale map, the
     waiting pull requests."""
@@ -586,7 +652,9 @@ def item_rows(items: list[Item], config: RepoConfig, now: datetime) -> list[dict
     return rows
 
 
-def tiles(items: list[Item], now: datetime) -> list[dict[str, Any]]:
+def tiles(
+    items: list[Item], now: datetime, release_data: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
     issues = [i for i in items if i.kind == "issue"]
     prs = [i for i in items if i.kind == "pr"]
     open_issues = [i for i in issues if i.state == "open"]
@@ -632,6 +700,20 @@ def tiles(items: list[Item], now: datetime) -> list[dict[str, Any]]:
             "value": f"{median(recent):.1f}" if recent else "–",
             "note": f"{len(recent)} merged, bots excluded",
         },
+    ] + _release_tile(release_data)
+
+
+def _release_tile(release_data: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not release_data or not release_data.get("available"):
+        return []
+    pending = release_data["next"]
+    since = pending["since"]
+    return [
+        {
+            "label": f"Merged since {since}" if since else "Merged, never released",
+            "value": pending["total"],
+            "note": f"pull requests for the next release; {len(release_data['open'])} more open",
+        }
     ]
 
 
@@ -652,7 +734,11 @@ def milestone_issue_days(issues: list[Item], now: datetime) -> dict[str, float]:
 
 
 def build_dashboard(
-    items: list[Item], meta: dict[str, Any], config: RepoConfig, now: datetime
+    items: list[Item],
+    meta: dict[str, Any],
+    config: RepoConfig,
+    now: datetime,
+    membership: Membership | None = None,
 ) -> dict[str, Any]:
     issues = [i for i in items if i.kind == "issue"]
     prs = [i for i in items if i.kind == "pr"]
@@ -662,6 +748,7 @@ def build_dashboard(
     times = sample_times(starts, fine, now)
     cohorts = cohort_labeller(first.year, now.year)
     configured = {name for name, _ in config.milestone_buckets}
+    release_data = releases(prs, membership)
 
     def is_release(title: str) -> bool:
         # With configured bands, the standing ones (Needed soon, ...) are not releases; without
@@ -674,7 +761,8 @@ def build_dashboard(
         "fetchedAt": meta.get("fetchedAt"),
         "units": {"fine": fine, "coarse": coarse},
         "bands": config.bucket_order,
-        "tiles": tiles(items, now),
+        "tiles": tiles(items, now, release_data),
+        "releases": release_data,
         "flow": {"issue": flow(issues, starts), "pr": flow(prs, starts)},
         "backlogByMilestone": backlog_by_milestone(issues, times, config),
         "backlogByVintage": backlog_by_vintage(issues, times, cohorts),

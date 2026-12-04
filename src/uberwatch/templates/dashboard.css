@@ -115,4 +115,10 @@ td.num, th.num { text-align: right; }
 
 .page-foot { margin-top: 40px; padding-bottom: 48px; color: var(--muted); font-size: 13px; }
 .page-foot p { margin: 4px 0; max-width: 90ch; }
+.warning { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--series-4); background: color-mix(in srgb, var(--series-4) 10%, transparent); border-radius: 4px; font-size: 13.5px; max-width: 90ch; }
+.warning code { font-size: 12.5px; }
+.pr-list h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 600; }
+.pr-list h4:first-child { margin-top: 0; }
+.pr-list td.title { white-space: normal; min-width: 18ch; }
+.pr-list .table-wrap { max-height: 420px; }
 .error { color: var(--text-secondary); font-size: 13px; padding: 12px 0; }
