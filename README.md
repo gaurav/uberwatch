@@ -24,6 +24,17 @@ open data/NCATSTranslator/Babel/site/index.html
 
 `all` is `fetch` followed by `build`; either can be run on its own. `build` needs no network.
 
+To work on the dashboard, serve it instead:
+
+```sh
+uv run uberwatch serve NCATSTranslator/Babel   # http://localhost:8765/ (--port to change)
+```
+
+It rebuilds whenever anything in `src/uberwatch/`, `repos.toml` or the fetched data changes
+(about a second for Babel), and an open tab reloads itself. Each build runs in a new process,
+so Python changes count too. A failed build leaves the last good page up, with the error over
+it. `serve` never fetches.
+
 The first fetch costs one API request per issue and pull request (about 1,300 for Babel, 3,800
 for Uberon, against GitHub's 5,000 an hour). Later fetches only re-request items whose
 `updatedAt` has changed, so they cost a few dozen. `--full` re-fetches everything. A fetch that
@@ -87,13 +98,23 @@ uv run ruff check . && uv run ruff format .
 ```
 
 The page's JavaScript has no tests, so after changing anything in `templates/`, rebuild and
-look. Three bugs in the first version only showed up this way:
+look (`serve` does the rebuilding). Three bugs in the first version only showed up this way:
 
 - Build a second repository as well as Babel. One with a long history and few milestones
   (`obophenotype/uberon`) breaks charts that Babel does not.
 - Load the page at desktop and at phone width, and in the light and dark themes. A chart that
   failed shows "This chart could not be drawn" in its card and logs the error to the console.
 - At phone width the page itself must not scroll sideways.
+
+`scripts/check_page.py` does the last two, and clicks every switch, in a headless browser:
+
+```sh
+uv run --group check playwright install chromium   # once; or pass --chromium /path/to/chrome
+uv run --group check python scripts/check_page.py --screenshots /tmp/shots   # against `serve`
+```
+
+It exits non-zero on a failed chart, a console error or a page wider than the screen. Whether
+the charts look right is still for a person to judge, from the screenshots.
 
 ## Things that will bite you
 
