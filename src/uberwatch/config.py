@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 NO_MILESTONE = "No milestone"
-DEFAULT_RELEASE_LIKE = re.compile(r"^v?\d+\.\d+")
 
 
 @dataclass
@@ -18,9 +17,6 @@ class RepoConfig:
     # (band name, pattern) in stacking order; empty means "work the bands out from the data".
     milestone_buckets: list[tuple[str, re.Pattern[str]]] = field(default_factory=list)
     other_milestones: str = "Other milestones"
-    # Tags that look like releases. Those without a published GitHub release are not counted as
-    # releases, but the dashboard lists them so that someone can publish the missing releases.
-    release_like_tags: re.Pattern[str] = DEFAULT_RELEASE_LIKE
 
     def bucket(self, milestone: str | None) -> str:
         if milestone is None:
@@ -45,7 +41,6 @@ def load_config(repo: str, path: Path) -> RepoConfig:
             (bucket["name"], re.compile(bucket["match"])) for bucket in settings.get("milestone_buckets", [])
         ],
         other_milestones=settings.get("other_milestones", "Other milestones"),
-        release_like_tags=re.compile(settings.get("release_like_tags", DEFAULT_RELEASE_LIKE.pattern)),
     )
 
 

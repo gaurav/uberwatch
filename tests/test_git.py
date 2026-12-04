@@ -1,7 +1,6 @@
 """Release membership, against a small real repository made with git in a temporary directory."""
 
 import os
-import re
 import subprocess
 
 import pytest
@@ -9,8 +8,6 @@ import pytest
 from uberwatch import git, render
 from uberwatch.config import RepoConfig
 from uberwatch.git import ELSEWHERE, UNRELEASED, release_membership
-
-ANY_VERSION = re.compile(r"^v\d")
 
 
 class Repo:
@@ -57,7 +54,7 @@ def test_each_merge_goes_to_the_first_release_that_contains_it(repo):
     repo.git("tag", "-a", "v1.1", "-m", "annotated")  # annotated tags are peeled to their commit
     c = repo.commit("c")
 
-    m = release_membership(repo.path, [release("v1.1"), release("v1.0")], "main", [a, b, c], ANY_VERSION)
+    m = release_membership(repo.path, [release("v1.1"), release("v1.0")], "main", [a, b, c])
 
     assert [r["tag"] for r in m.releases] == ["v1.0", "v1.1"]  # by tag date, not list order
     assert m.of_commit == {a: "v1.0", b: "v1.1", c: UNRELEASED}
@@ -74,7 +71,7 @@ def test_release_order_follows_the_tagged_commit_not_publication(repo):
         release("v2", publishedAt="2024-09-01T00:00:00Z"),
     ]
 
-    m = release_membership(repo.path, published, "main", [a, b], ANY_VERSION)
+    m = release_membership(repo.path, published, "main", [a, b])
 
     assert [r["tag"] for r in m.releases] == ["v2", "v3"]
     assert m.of_commit == {a: "v2", b: "v3"}
@@ -85,26 +82,30 @@ def test_tags_without_a_release_are_listed_and_not_counted(repo):
     repo.git("tag", "v1.0")
     b = repo.commit("b")
     repo.git("tag", "v1.0.1")  # tagged, never released
-    repo.git("tag", "nightly")  # does not look like a release
+    repo.git("tag", "nightly")  # these three do not look like versions
+    repo.git("tag", "2025aug26")
+    repo.git("tag", "v1")
+    repo.git("tag", "v0.9.1-pre1")  # a prerelease and a bare number do
+    repo.git("tag", "1.2.3+build.5")
     c = repo.commit("c")
     repo.git("tag", "v1.1")
 
-    m = release_membership(repo.path, [release("v1.0"), release("v1.1")], "main", [a, b, c], ANY_VERSION)
+    m = release_membership(repo.path, [release("v1.0"), release("v1.1")], "main", [a, b, c])
 
-    assert [t["tag"] for t in m.ignored_tags] == ["v1.0.1"]
+    assert sorted(t["tag"] for t in m.ignored_tags) == ["1.2.3+build.5", "v0.9.1-pre1", "v1.0.1"]
     assert m.of_commit[b] == "v1.1"
 
 
 def test_drafts_do_not_count_and_missing_tags_are_reported(repo):
     a = repo.commit("a")
-    repo.git("tag", "v1")
-    releases = [release("v1", isDraft=True), release("v0-deleted")]
+    repo.git("tag", "v1.0")
+    releases = [release("v1.0", isDraft=True), release("v0-deleted")]
 
-    m = release_membership(repo.path, releases, "main", [a], ANY_VERSION)
+    m = release_membership(repo.path, releases, "main", [a])
 
     assert m.releases == [] and m.missing_tags == ["v0-deleted"]
     assert m.of_commit == {a: UNRELEASED}
-    assert [t["tag"] for t in m.ignored_tags] == ["v1"]  # a draft is no release yet
+    assert [t["tag"] for t in m.ignored_tags] == ["v1.0"]  # a draft is no release yet
 
 
 def test_merges_into_a_side_branch(repo):
@@ -118,7 +119,7 @@ def test_merges_into_a_side_branch(repo):
     stuck = repo.commit("merged into a branch that went nowhere")
     repo.git("switch", "--quiet", "main")
 
-    m = release_membership(repo.path, [release("v1")], "main", [side, stuck], ANY_VERSION)
+    m = release_membership(repo.path, [release("v1")], "main", [side, stuck])
 
     assert m.of_commit == {side: "v1", stuck: ELSEWHERE}
 
