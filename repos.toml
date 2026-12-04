@@ -7,14 +7,9 @@
 bots = ["dependabot", "github-actions", "copilot-pull-request-reviewer", "Copilot"]
 # How many leading path components make an "area" in the where-do-changes-land chart.
 path_depth = 1
-# Tags that look like releases. A release is a published GitHub release; a tag that matches this
-# but has no release is listed on the dashboard as one that should probably get one.
-release_like_tags = '^v?\d+\.\d+'
 
 ["NCATSTranslator/Babel"]
 path_depth = 1
-# Babel's releases are v-numbered, except two early ones named for their date (2022dec2).
-release_like_tags = '^(v\d|\d{4}[a-z]{3}\d)'
 # Milestones grouped into bands, first match wins, in stacking order. The patterns cover the
 # titles milestones used to have as well: timeline events record the title at the time.
 # Anything in a milestone that matches nothing lands in `other_milestones`.
