@@ -263,3 +263,37 @@ def test_recent_prs_by_week():
         ("2024-06-24", "merged", "Opened earlier"): 1,
     }
     assert {r["assisted"] for r in data["rows"]} == {"No LLM tool named"}
+
+
+def test_merge_time_table():
+    bot = {"author": {"__typename": "Bot", "login": "dependabot"}}
+    prs = build_items(
+        [],
+        [
+            finished(1, "2024-06-29T00:00:00Z", "2024-06-29T12:00:00Z"),  # half a day, last 30 days
+            finished(2, "2024-06-01T00:00:00Z", "2024-06-05T00:00:00Z"),  # 4 days, last 30 days
+            finished(3, "2024-03-01T00:00:00Z", "2024-04-30T00:00:00Z"),  # 60 days, last 90 days
+            finished(4, "2023-01-01T00:00:00Z", "2023-01-21T00:00:00Z"),  # 20 days, two years back
+            finished(5, "2024-06-20T00:00:00Z", "2024-06-30T00:00:00Z", **bot),
+            finished(6, "2024-06-20T00:00:00Z", "2024-06-21T00:00:00Z", merged=False),
+        ],
+    )
+
+    table = metrics.merge_time_table(prs, NOW)
+    row = {(r["group"], r["window"]): r for r in table["rows"]}
+
+    last30 = row["People (bots excluded)", "Last 30 days"]
+    assert (last30["merged"], last30["median"], last30["day"], last30["week"]) == (2, 2.25, 0.5, 1.0)
+    last90 = row["People (bots excluded)", "Last 90 days"]
+    assert (last90["merged"], last90["median"], last90["p25"], last90["p90"]) == (3, 4.0, 2.25, 48.8)
+    assert row["People (bots excluded)", "Last year"]["merged"] == 3
+    assert row["People (bots excluded)", "All time"]["merged"] == 4
+    assert row["Bot account", "Last 30 days"]["median"] == 10.0
+    assert row["Names an LLM tool", "All time"] == {
+        "group": "Names an LLM tool",
+        "window": "All time",
+        "merged": 0,
+    }
+
+    tile = next(t for t in metrics.tiles(prs, NOW) if t["label"] == "Median days to merge, last 90 days")
+    assert tile["value"] == "4.0" and tile["note"] == "3 merged, bots excluded · 4.0 over the last year"

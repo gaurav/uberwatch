@@ -588,6 +588,54 @@ def recent_prs(prs: list[Item], now: datetime, unit: str, count: int) -> dict[st
     }
 
 
+# Who a merge-time figure is about: "people" is everyone but bots, as the headline tile counts.
+MERGE_GROUPS = {"people": "People (bots excluded)", **{k: ASSISTANCE[k] for k in ("llm", "human", "bot")}}
+MERGE_WINDOWS = [
+    (30, "Last 30 days"),
+    (90, "Last 90 days"),
+    (182, "Last 6 months"),
+    (365, "Last year"),
+    (730, "Last 2 years"),
+    (None, "All time"),
+]
+
+
+def merge_days(prs: list[Item], now: datetime, days: int | None, group: str = "people") -> list[float]:
+    """Days from opening to merge, for pull requests merged in the last `days` (None: ever)."""
+    since = now - timedelta(days=days) if days is not None else None
+    return [
+        days_between(pr.created, pr.merged)
+        for pr in prs
+        if pr.merged
+        and (since is None or pr.merged >= since)
+        and (pr.assisted != "bot" if group == "people" else pr.assisted == group)
+    ]
+
+
+def format_days(days: float) -> str:
+    return f"{days:.1f}" if days < 10 else f"{days:.0f}"
+
+
+def merge_time_table(prs: list[Item], now: datetime) -> dict[str, Any]:
+    """Days to merge over several windows, by merge date, for each group of authors."""
+    rows = []
+    for group, label in MERGE_GROUPS.items():
+        for days, window in MERGE_WINDOWS:
+            values = merge_days(prs, now, days, group)
+            row: dict[str, Any] = {"group": label, "window": window, "merged": len(values)}
+            if values:
+                row |= {
+                    "median": round(median(values), 2),
+                    "p25": round(quantile(values, 0.25), 2),
+                    "p75": round(quantile(values, 0.75), 2),
+                    "p90": round(quantile(values, 0.9), 2),
+                    "day": round(sum(v <= 1 for v in values) / len(values), 3),
+                    "week": round(sum(v <= 7 for v in values) / len(values), 3),
+                }
+            rows.append(row)
+    return {"groups": list(MERGE_GROUPS.values()), "rows": rows}
+
+
 # --- the item table and the headline numbers -------------------------------------------------
 
 
@@ -712,11 +760,8 @@ def tiles(
         closed = sum(1 for i in kind_items for _, end in i.open_spans if end and end >= since)
         return opened - closed
 
-    recent = [
-        days_between(p.created, p.merged)
-        for p in prs
-        if p.merged and not p.author_is_bot and p.merged >= now - timedelta(days=90)
-    ]
+    recent = merge_days(prs, now, 90)
+    year = merge_days(prs, now, 365)
     waiting = [p for p in open_prs if stage(p, review_facts(p)) == "Awaiting first review"]
     ages = [days_between(i.created, now) for i in open_issues]
     return [
@@ -743,8 +788,9 @@ def tiles(
         },
         {
             "label": "Median days to merge, last 90 days",
-            "value": f"{median(recent):.1f}" if recent else "–",
-            "note": f"{len(recent)} merged, bots excluded",
+            "value": format_days(median(recent)) if recent else "–",
+            "note": f"{len(recent)} merged, bots excluded"
+            + (f" · {format_days(median(year))} over the last year" if year else ""),
         },
     ] + _release_tile(release_data)
 
@@ -821,6 +867,7 @@ def build_dashboard(
         "paths": path_heat(prs, coarse, config.path_depth),
         "people": people(items),
         "assistance": assistance(prs, coarse),
+        "mergeTimes": merge_time_table(prs, now),
         "recentPrs": {"day": recent_prs(prs, now, "day", 90), "week": recent_prs(prs, now, "week", 52)},
         "items": item_rows(items, config, now),
         "checks": {
